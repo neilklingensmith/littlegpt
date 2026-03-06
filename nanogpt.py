@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-
+import os
 import time
 import torch
 import torch.nn as nn
@@ -78,7 +78,11 @@ val_data = data[n:]
 
 # Checkpointer
 def save_checkpoint(state,sequence):
-  filename = f"checkpoint.pth.{sequence}.tar"
+  # Create the "checkpoints" directory if it doesn't exist
+  if not os.path.exists("./checkpoints"):
+    os.makedirs("./checkpoints")
+
+  filename = f"./checkpoints/checkpoint.{sequence}.tar"
   print("=> Saving checkpoint")
   torch.save(state, filename)
 
@@ -270,10 +274,14 @@ def main():
   # Note: AdamW is a popular alternative to stochastic gradient descent
   optimizer = torch.optim.AdamW(m.parameters(), lr=learning_rate)
 
+  start = time.time()
+
   for iter in range(max_iters):
     if iter % eval_interval == 0:
+      elapsed = time.time() - start
+      start = time.time()
       losses = estimate_loss()
-      print(f"step {iter}: train loss {losses['train']:.4f}, val loss {losses['val']:.4f}")
+      print(f"step {iter}: train loss {losses['train']:.4f}, val loss {losses['val']:.4f} ran for {elapsed}s")
 
     # Sample a batch of data
     xb, yb = get_batch('train')
