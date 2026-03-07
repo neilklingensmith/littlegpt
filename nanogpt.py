@@ -193,13 +193,7 @@ class BigramLanguageModel(nn.Module):
     self.position_embedding_table = nn.Embedding(block_size, n_embed)
     self.blocks = nn.Sequential(*[Block(n_embed, n_head=n_head) for _ in range(n_layer)])
     self.ln_f = nn.LayerNorm(n_embed) # Final layer norm
-#
-#    self.blocks = nn.Sequential(
-#      Block(n_embed, n_head=4),
-#      Block(n_embed, n_head=4),
-#      Block(n_embed, n_head=4),
-#      nn.LayerNorm(n_embed),
-#    )
+
 
 #    self.sa_heads = MultiHeadAttention(4,n_embed//4)
 #    self.ffwd = FeedForward(n_embed)
@@ -218,8 +212,6 @@ class BigramLanguageModel(nn.Module):
     pos_emb = self.position_embedding_table(torch.arange(T,device=device))  # (T,C)
 
     x = tok_emb + pos_emb
-#    x = self.sa_heads(x)  # Apply one head of self attention
-#    x = self.ffwd(x)      # (B,T,C)
     x = self.blocks(x)
     x = self.ln_f(x)
     logits = self.lm_head(x) #(B,T,vocab_size)
@@ -261,18 +253,14 @@ class BigramLanguageModel(nn.Module):
 
 m = BigramLanguageModel()
 m = m.to(device)
+# Create a PyTorch optimizer
+# Note: AdamW is a popular alternative to stochastic gradient descent
+optimizer = torch.optim.AdamW(m.parameters(), lr=learning_rate)
 #xb, yb = get_batch('train')
-
-# Create a "prompt" for the model, which is just a tensor containing a single 0
-# (which stands for the newline character).
-#idx = torch.zeros((1,1), dtype=torch.long, device=device)
 
 def main():
   # Train the model
 
-  # Create a PyTorch optimizer
-  # Note: AdamW is a popular alternative to stochastic gradient descent
-  optimizer = torch.optim.AdamW(m.parameters(), lr=learning_rate)
 
   start = time.time()
 
@@ -304,3 +292,6 @@ def main():
 
 if __name__ == '__main__':
   main()
+
+
+
