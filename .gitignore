@@ -6,3 +6,4 @@ share
 pyvenv.cfg
 *.sw*
 checkpoint*
+__pycache__

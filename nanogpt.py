@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 
+import pickle
 import os
 import time
 import torch
 import torch.nn as nn
 from torch.nn import functional as F
+import openwebtexttest
 
 
 # Define hyperparameters
 
 batch_size = 64
 block_size = 256
-max_iters = 5000
+max_iters = 15000
 eval_interval = 500
 learning_rate = 3e-4
 eval_iters = 200
@@ -35,25 +37,25 @@ else:
 
 torch.manual_seed(1337)
 
-with open('datasets/shakespeare.txt', 'r', encoding='utf-8') as f:
-  text = f.read()
-
-print("Length of dataset in characters: ", len(text))
-
-# Get all the unique characters in the text
-chars = sorted(list(set(text)))
-
-vocab_size = len(chars)
+#######################
 
 # Build the character-level encoder and decoders.
 # Encoder converts a character sequence into a sequence of integers.
 # Decoder converts an encoded sequence of integers back to characters.
 
-stoi = {ch:i for i,ch in enumerate(chars) }
-itos = {i:ch for i,ch in enumerate(chars) }
+chars = ""
 
-encode = lambda s: [stoi[c] for c in s]
-decode = lambda l: ''.join([itos[i] for i in l])
+
+#encode = lambda s: [stoi[c] for c in s]
+#decode = lambda l: ''.join([itos[i] for i in l])
+
+def encode(s):
+  stoi = {ch:i for i,ch in enumerate(chars) }
+  return [stoi[c] for c in s]
+
+def decode(l):
+  itos = {i:ch for i,ch in enumerate(chars) }
+  return ''.join([itos[i] for i in l])
 
 # Alternatively, could use tiktoken (OpenAI's tokenizer)
 # import tiktoken
@@ -63,17 +65,6 @@ decode = lambda l: ''.join([itos[i] for i in l])
 #
 # Or Google's SentencePiece
 
-# Now tokenize the entire training dataset and store in a torch.Tensor
-
-data = torch.tensor(encode(text), dtype=torch.long)
-
-# Split up the dataset into the training data and validation data
-n = int(0.9*len(data)) # First 90% will be training data, rest validation
-train_data = data[:n]
-val_data = data[n:]
-
-
-#######################
 
 
 # Checkpointer
@@ -86,10 +77,16 @@ def save_checkpoint(state,sequence):
   print("=> Saving checkpoint")
   torch.save(state, filename)
 
+def load_checkpoint(checkpoint, model, optimizer):
+  print("=> Loading checkpoint")
+  model.load_state_dict(checkpoint['state_dict'])
+  optimizer.load_state_dict(checkpoint['optimizer'])
+
+
 
 # Data loader
 
-def get_batch(split):
+def get_batch(split, train_data, val_data):
   # Generate a small batch of data of input x and target y
   data = train_data if split == 'train' else val_data
   ix = torch.randint(len(data) - block_size, (batch_size,))
@@ -103,13 +100,13 @@ def get_batch(split):
 ####################
 
 @torch.no_grad() # Tell torch that we aren't planning to do any backprop within this function. Saves memory
-def estimate_loss():
+def estimate_loss(m,train_data,val_data):
   out = {}
   m.eval()
   for split in ['train', 'val']:
     losses = torch.zeros(eval_iters)
     for k in range(eval_iters):
-      X, Y = get_batch(split)
+      X, Y = get_batch(split, train_data,val_data)
       logits, loss = m(X,Y)
       losses[k] = loss.item()
     out[split] = losses.mean()
@@ -186,7 +183,7 @@ class Block(nn.Module):
 
 
 class BigramLanguageModel(nn.Module):
-  def __init__(self):
+  def __init__(self, vocab_size):
     super().__init__()
     self.token_embedding_table = nn.Embedding(vocab_size, n_embed)
 
@@ -251,28 +248,75 @@ class BigramLanguageModel(nn.Module):
 
     return idx
 
-m = BigramLanguageModel()
-m = m.to(device)
-# Create a PyTorch optimizer
-# Note: AdamW is a popular alternative to stochastic gradient descent
-optimizer = torch.optim.AdamW(m.parameters(), lr=learning_rate)
-#xb, yb = get_batch('train')
+def initialize_model(vocab_size):
+
+  m = BigramLanguageModel(vocab_size)
+  m = m.to(device)
+  # Create a PyTorch optimizer
+  # Note: AdamW is a popular alternative to stochastic gradient descent
+  optimizer = torch.optim.AdamW(m.parameters(), lr=learning_rate)
+  #xb, yb = get_batch('train')
+
+  return m,optimizer
+
 
 def main():
+  global chars
+
   # Train the model
-
-
   start = time.time()
+
+
+
+  dataset = 'openwebtext2'
+
+  if dataset == 'shakespeare':
+    file_path = 'datasets/shakespeare.txt'
+  elif dataset == 'openwebtext2':
+    file_path = '/tmp/openwebtext2.txt'
+
+  #with open('datasets/shakespeare.txt', 'r', encoding='utf-8') as f:
+  with open(file_path, 'r', encoding='utf-8') as f:
+    text = f.read(int(67396380547/8))
+
+  print("Length of dataset in characters: ", len(text))
+
+  # Attempt to load chars array from pickle file
+  try:
+    with open('checkpoints/chars.pickle', 'rb') as handle:
+      print ("Loading tokens from checkpoints/chars.pickle")
+      chars = pickle.load(handle)
+  except FileNotFoundError as e:
+    # If chars.pickle doesn't exist, create the chars array from the training data and pickle it
+    # Get all the unique characters in the text
+    print("Couldn't find checkpoints/chars.pickle. Creating tokens and saving.")
+    chars = sorted(list(set(text)))
+    with open('checkpoints/chars.pickle', 'wb') as handle:
+      pickle.dump(chars, handle, protocol=pickle.HIGHEST_PROTOCOL)
+
+  vocab_size = len(chars)
+  print(f"Vocab size is {vocab_size}")
+
+  # Now tokenize the entire training dataset and store in a torch.Tensor
+
+  m,optimizer = initialize_model(vocab_size)
+
+  data = torch.tensor(encode(text), dtype=torch.long)
+
+  # Split up the dataset into the training data and validation data
+  n = int(0.9*len(data)) # First 90% will be training data, rest validation
+  train_data = data[:n]
+  val_data = data[n:]
 
   for iter in range(max_iters):
     if iter % eval_interval == 0:
       elapsed = time.time() - start
       start = time.time()
-      losses = estimate_loss()
+      losses = estimate_loss(m,train_data, val_data)
       print(f"step {iter}: train loss {losses['train']:.4f}, val loss {losses['val']:.4f} ran for {elapsed}s")
 
     # Sample a batch of data
-    xb, yb = get_batch('train')
+    xb, yb = get_batch('train', train_data,val_data)
 
     # Evaluate the loss
     logits, loss = m(xb, yb)
