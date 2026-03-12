@@ -35,11 +35,12 @@ def main():
   # Attempt to load chars array from pickle file
   try:
     with open('checkpoints/chars.pickle', 'rb') as handle:
-      chars = pickle.load(handle)
+      nanogpt.chars = pickle.load(handle)
   except FileNotFoundError as e:
     print("ERROR: Can't find checkpoints/chars.pickle! it should have been created during training.")
     return
 
+  vocab_size = len(nanogpt.chars)
   m,optimizer = nanogpt.initialize_model(vocab_size)
 
   # Load the checkpoint

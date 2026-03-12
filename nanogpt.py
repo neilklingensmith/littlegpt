@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import argparse
 import pickle
 import os
 import time
@@ -13,7 +14,7 @@ import openwebtexttest
 
 batch_size = 64
 block_size = 256
-max_iters = 15000
+max_iters = 150000
 eval_interval = 500
 learning_rate = 3e-4
 eval_iters = 200
@@ -21,7 +22,7 @@ n_embed = 384
 n_layer = 6
 n_head = 6
 dropout = 0.2
-save_every = 500
+save_every = 2000
 
 
 # On macOS, tell torch to use the metal performance shader (MPS) to accelerate
@@ -267,6 +268,13 @@ def main():
   start = time.time()
 
 
+  # Parse command line args
+  parser = argparse.ArgumentParser("nanogpt-inference")
+  parser.add_argument('--checkpoint', type=ascii) 
+  args = parser.parse_args()
+  print("Using checkpoint ", args.checkpoint[1:-1])
+
+
 
   dataset = 'openwebtext2'
 
@@ -302,6 +310,14 @@ def main():
   m,optimizer = initialize_model(vocab_size)
 
   data = torch.tensor(encode(text), dtype=torch.long)
+
+  # If the user specified a checkpoint on the command line, load the checkpoint
+  if args.checkpoint[1:-1] is not None:
+    # Load the checkpoint
+    checkpoint = torch.load(args.checkpoint[1:-1])
+    load_checkpoint(checkpoint, m, optimizer)
+
+
 
   # Split up the dataset into the training data and validation data
   n = int(0.9*len(data)) # First 90% will be training data, rest validation
