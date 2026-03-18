@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 
+
+import tiktoken
 import argparse
 import pickle
 import os
@@ -12,8 +14,8 @@ import openwebtexttest
 
 # Define hyperparameters
 
-batch_size = 64
-block_size = 256
+batch_size = 32
+block_size = 64
 max_iters = 150000
 eval_interval = 500
 learning_rate = 3e-4
@@ -22,7 +24,7 @@ n_embed = 384
 n_layer = 6
 n_head = 6
 dropout = 0.2
-save_every = 2000
+save_every = 5000
 
 
 # On macOS, tell torch to use the metal performance shader (MPS) to accelerate
@@ -43,7 +45,7 @@ torch.manual_seed(1337)
 # Build the character-level encoder and decoders.
 # Encoder converts a character sequence into a sequence of integers.
 # Decoder converts an encoded sequence of integers back to characters.
-
+"""
 chars = ""
 
 
@@ -57,16 +59,7 @@ def encode(s):
 def decode(l):
   itos = {i:ch for i,ch in enumerate(chars) }
   return ''.join([itos[i] for i in l])
-
-# Alternatively, could use tiktoken (OpenAI's tokenizer)
-# import tiktoken
-# enc = tiktoken.get_encoding('gpt_2')
-# print("vocab size = ", str(enc.n_vocab))
-# print(str(enc.encode("hii there")))
-#
-# Or Google's SentencePiece
-
-
+"""
 
 # Checkpointer
 def save_checkpoint(state,sequence):
@@ -74,15 +67,17 @@ def save_checkpoint(state,sequence):
   if not os.path.exists("./checkpoints"):
     os.makedirs("./checkpoints")
 
-  filename = f"./checkpoints/checkpoint.{sequence}.tar"
-  print("=> Saving checkpoint")
+#  filename = f"./checkpoints/checkpoint.{sequence}.tar"
+  filename = "./checkpoints/checkpoint.tar"
+  print("=> Saving checkpoint...", end="")
   torch.save(state, filename)
+  print("done")
 
 def load_checkpoint(checkpoint, model, optimizer):
-  print("=> Loading checkpoint")
+  print("=> Loading checkpoint...", end="")
   model.load_state_dict(checkpoint['state_dict'])
   optimizer.load_state_dict(checkpoint['optimizer'])
-
+  print("done")
 
 
 # Data loader
@@ -272,7 +267,8 @@ def main():
   parser = argparse.ArgumentParser("nanogpt-inference")
   parser.add_argument('--checkpoint', type=ascii) 
   args = parser.parse_args()
-  print("Using checkpoint ", args.checkpoint[1:-1])
+  if args.checkpoint is not None:
+    print("Using checkpoint ", args.checkpoint[1:-1])
 
 
 
@@ -288,7 +284,8 @@ def main():
     text = f.read(int(67396380547/8))
 
   print("Length of dataset in characters: ", len(text))
-
+  """
+  # Note: This is the old character-wise encoding technique.
   # Attempt to load chars array from pickle file
   try:
     with open('checkpoints/chars.pickle', 'rb') as handle:
@@ -304,20 +301,53 @@ def main():
 
   vocab_size = len(chars)
   print(f"Vocab size is {vocab_size}")
+  """
+
 
   # Now tokenize the entire training dataset and store in a torch.Tensor
+  # Alternatively, could use tiktoken (OpenAI's tokenizer)
+  # import tiktoken
+  enc = tiktoken.get_encoding('o200k_base')
+  print("tiktoken vocab size = ", str(enc.n_vocab))
+#  print(str(enc.encode("hii there")))
+  #
+  # Or Google's SentencePiece
 
-  m,optimizer = initialize_model(vocab_size)
 
-  data = torch.tensor(encode(text), dtype=torch.long)
+#  print("Encoding the dataset...")
+
+  # Attempt to load chars array from pickle file
+  try:
+    with open('checkpoints/tokz.pickle', 'rb') as handle:
+      print ("Loading tokens from checkpoints/tokz.pickle...", end="")
+      tokz = pickle.load(handle)
+      print("done")
+  except FileNotFoundError as e:
+    # If chars.pickle doesn't exist, create the chars array from the training data and pickle it
+    # Get all the unique characters in the text
+    print("Couldn't find checkpoints/tokz.pickle. Creating tokens and saving...", end="")
+    tokz = enc.encode(text)
+    print("done")
+    with open('checkpoints/tokz.pickle', 'wb') as handle:
+      print("Dumping tokens to checkpoints/tokz.pickle...", end="")
+      pickle.dump(tokz, handle, protocol=pickle.HIGHEST_PROTOCOL)
+      print("done")
+
+  print("Tensorizing tokens...", end="")
+  data = torch.tensor(tokz, dtype=torch.long)
+  print("done")
+
+
+  print("Initializing model...", end="")
+  m,optimizer = initialize_model(enc.n_vocab)
+  print("done")
+
 
   # If the user specified a checkpoint on the command line, load the checkpoint
-  if args.checkpoint[1:-1] is not None:
+  if args.checkpoint is not None:
     # Load the checkpoint
     checkpoint = torch.load(args.checkpoint[1:-1])
     load_checkpoint(checkpoint, m, optimizer)
-
-
 
   # Split up the dataset into the training data and validation data
   n = int(0.9*len(data)) # First 90% will be training data, rest validation
